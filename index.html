@@ -129,7 +129,7 @@ const $ = id => document.getElementById(id);
 
 function callGoogleSheet(params, timeoutMs=30000){
   return new Promise((resolve,reject)=>{
-    if(!GAS_API_URL || GAS_API_URL.includes('วาง_WEB_APP_URL')){
+    if(!GAS_API_URL || GAS_API_URL.includes('https://script.google.com/macros/s/AKfycbwHwj14HyTWUy63MhNBOg43GAeENk4Qasv0WmCyGnAwzISEei4o7n-nCgvOLvv4wZ4-bA/exec')){
       reject(new Error('ยังไม่ได้ตั้งค่า Google Apps Script Web App URL'));
       return;
     }
