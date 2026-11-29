@@ -129,7 +129,7 @@ const $ = id => document.getElementById(id);
 
 function callGoogleSheet(params, timeoutMs=30000){
   return new Promise((resolve,reject)=>{
-    if(!GAS_API_URL || GAS_API_URL.includes('https://script.google.com/macros/s/AKfycbwHwj14HyTWUy63MhNBOg43GAeENk4Qasv0WmCyGnAwzISEei4o7n-nCgvOLvv4wZ4-bA/exec')){
+    if(!GAS_API_URL || GAS_API_URL.includes('วาง_WEB_APP_URL')){
       reject(new Error('ยังไม่ได้ตั้งค่า Google Apps Script Web App URL'));
       return;
     }
@@ -363,8 +363,13 @@ $('fileInput').addEventListener('change',async e=>{
     $('message').classList.add('hidden'); populateFilters();
     showMessage(`อ่านไฟล์สำเร็จ ${records.length.toLocaleString('th-TH')} รายการ กำลังบันทึกลง Google Sheets...`,'success');
     const savedCount = await saveToGoogleSheet(records);
-    showMessage(`นำเข้าข้อมูลและบันทึกลง Google Sheets สำเร็จ ${savedCount.toLocaleString('th-TH')} รายการ`,'success');
-  }catch(err){showMessage(err.message||'ไม่สามารถอ่านไฟล์ได้','error');}
+    $('dataStatus').textContent = 'บันทึกข้อมูลใน Dashboard และ Google Sheets แล้ว';
+    $('recordCount').textContent = `${records.length.toLocaleString('th-TH')} วัน`;
+    showMessage(`นำเข้าข้อมูลสำเร็จ ${records.length.toLocaleString('th-TH')} รายการ และบันทึกลง Google Sheets แล้ว ${savedCount.toLocaleString('th-TH')} รายการ`,'success');
+  }catch(err){
+    $('dataStatus').textContent = records.length ? 'ข้อมูลแสดงใน Dashboard แต่ยังบันทึก Google Sheets ไม่สำเร็จ' : 'ยังไม่สามารถโหลดข้อมูลได้';
+    showMessage((err.message||'ไม่สามารถอ่านไฟล์ได้') + (records.length ? ' — ข้อมูลยังแสดงในหน้า Dashboard แต่กรุณาตรวจสอบการเชื่อมต่อ Google Sheets และนำเข้าอีกครั้งเพื่อบันทึก' : ''),'error');
+  }
   e.target.value='';
 });
 $('yearSelect').addEventListener('change',updateMonthOptions);
