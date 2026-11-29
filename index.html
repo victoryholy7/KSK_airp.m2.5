@@ -122,8 +122,8 @@ let yearChart = null, monthChart = null, dailyChart = null;
 let dailyType = 'bar';
 
 // ตั้งค่า URL และ API KEY จาก Google Apps Script ก่อนใช้งานจริง
-const GAS_API_URL = 'วาง_WEB_APP_URL_ที่ได้จาก_Google_Apps_Script_ตรงนี้';
-const GAS_API_KEY = 'เปลี่ยนค่านี้ให้ตรงกับ API_KEY ใน Code.gs';
+const GAS_API_URL = 'https://script.google.com/macros/s/AKfycbwHwj14HyTWUy63MhNBOg43GAeENk4Qasv0WmCyGnAwzISEei4o7n-nCgvOLvv4wZ4-bA/exec';
+const GAS_API_KEY = 'PM25_KHAOSUKIM_2026_SECRET_12345';
 
 const $ = id => document.getElementById(id);
 
@@ -166,7 +166,7 @@ function callGoogleSheet(params, timeoutMs=30000){
 }
 
 async function loadFromGoogleSheet(){
-  if(GAS_API_URL.includes('https://script.google.com/macros/library/d/1L48n6fLE00x_KF67McKeFZHJBdx3mSwNn2RcRF4IFxMb62pYld-amGRG/2')) {
+  if(GAS_API_URL.includes('https://script.google.com/macros/s/AKfycbwHwj14HyTWUy63MhNBOg43GAeENk4Qasv0WmCyGnAwzISEei4o7n-nCgvOLvv4wZ4-bA/exec')) {
     $('dataStatus').textContent = 'ยังไม่ได้เชื่อม Google Sheets';
     return;
   }
@@ -353,22 +353,38 @@ function renderAll(){
 }
 $('fileInput').addEventListener('change',async e=>{
   const file=e.target.files[0]; if(!file)return;
+  // เก็บข้อมูลเดิมไว้ก่อนเสมอ เพื่อให้การนำเข้าไฟล์รายเดือนไม่ลบเดือนก่อนหน้า
+  const previousRecords = [...records];
   try{
     const buffer=await file.arrayBuffer();
     const workbook=XLSX.read(buffer,{type:'array',cellDates:true});
+    if(!workbook.SheetNames.length) throw new Error('ไม่พบแผ่นงานในไฟล์ Excel');
+    // ไฟล์นำเข้ารายเดือนใช้แผ่นงานแรกตามรูปแบบไฟล์ข้อมูลเดิม
     const sheet=workbook.Sheets[workbook.SheetNames[0]];
     const rows=XLSX.utils.sheet_to_json(sheet,{defval:''});
-    records=normalizeRows(rows);
+    const importedRecords=normalizeRows(rows);
+
+    // รวมข้อมูลใหม่กับข้อมูลเดิมโดยใช้วันที่เป็นรหัสหลัก
+    // ถ้าวันที่ซ้ำ ข้อมูลจากไฟล์ล่าสุดจะเป็นค่าที่ใช้
+    records=uniqueByDate([...previousRecords,...importedRecords]);
+    populateFilters();
+    renderAll();
     $('recordCount').textContent=`${records.length.toLocaleString('th-TH')} วัน`;
-    $('message').classList.add('hidden'); populateFilters();
-    showMessage(`อ่านไฟล์สำเร็จ ${records.length.toLocaleString('th-TH')} รายการ กำลังบันทึกลง Google Sheets...`,'success');
-    const savedCount = await saveToGoogleSheet(records);
-    $('dataStatus').textContent = 'บันทึกข้อมูลใน Dashboard และ Google Sheets แล้ว';
+    showMessage(`อ่านไฟล์ ${file.name} สำเร็จ ${importedRecords.length.toLocaleString('th-TH')} วัน กำลังเพิ่มข้อมูลเข้าชุดเดิม...`,'success');
+
+    // ส่งเฉพาะข้อมูลของไฟล์เดือนนี้ ลดการส่งข้อมูลเก่าซ้ำทุกครั้ง
+    const savedCount = await saveToGoogleSheet(importedRecords);
+    $('dataStatus').textContent = 'บันทึกข้อมูลสะสมลง Google Sheets แล้ว';
     $('recordCount').textContent = `${records.length.toLocaleString('th-TH')} วัน`;
-    showMessage(`นำเข้าข้อมูลสำเร็จ ${records.length.toLocaleString('th-TH')} รายการ และบันทึกลง Google Sheets แล้ว ${savedCount.toLocaleString('th-TH')} รายการ`,'success');
+    renderAll();
+    showMessage(`นำเข้า ${file.name} สำเร็จ ${importedRecords.length.toLocaleString('th-TH')} วัน • ข้อมูลสะสมทั้งหมด ${records.length.toLocaleString('th-TH')} วัน • บันทึก/ปรับปรุงใน Google Sheets ${savedCount.toLocaleString('th-TH')} รายการ`,'success');
   }catch(err){
-    $('dataStatus').textContent = records.length ? 'ข้อมูลแสดงใน Dashboard แต่ยังบันทึก Google Sheets ไม่สำเร็จ' : 'ยังไม่สามารถโหลดข้อมูลได้';
-    showMessage((err.message||'ไม่สามารถอ่านไฟล์ได้') + (records.length ? ' — ข้อมูลยังแสดงในหน้า Dashboard แต่กรุณาตรวจสอบการเชื่อมต่อ Google Sheets และนำเข้าอีกครั้งเพื่อบันทึก' : ''),'error');
+    // หากอ่านไฟล์ไม่ได้ ให้คืนข้อมูลเดิม ไม่ทำให้ข้อมูลเดิมหาย
+    if(!records.length || records===previousRecords) records=previousRecords;
+    $('dataStatus').textContent = 'นำเข้าข้อมูลไม่สำเร็จ';
+    $('recordCount').textContent = `${records.length.toLocaleString('th-TH')} วัน`;
+    if(records.length){ populateFilters(); renderAll(); }
+    showMessage((err.message||'ไม่สามารถอ่านไฟล์ได้') + (records.length ? ' — ข้อมูลเดิมยังคงอยู่ กรุณาตรวจสอบไฟล์หรือการเชื่อมต่อ Google Sheets แล้วลองอีกครั้ง' : ''),'error');
   }
   e.target.value='';
 });
