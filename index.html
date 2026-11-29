@@ -149,8 +149,12 @@ const $ = id => document.getElementById(id);
 
 function callGoogleSheet(params, timeoutMs=30000){
   return new Promise((resolve,reject)=>{
-    if(!GAS_API_URL || GAS_API_URL.includes('https://script.google.com/macros/s/AKfycbwHwj14HyTWUy63MhNBOg43GAeENk4Qasv0WmCyGnAwzISEei4o7n-nCgvOLvv4wZ4-bA/exec')){
-      reject(new Error('ยังไม่ได้ตั้งค่า Google Apps Script Web App URL'));
+    if(!GAS_API_URL || !/^https:\/\/script\.google\.com\/macros\/s\/[^/]+\/exec$/.test(GAS_API_URL)){
+      reject(new Error('URL Google Apps Script ไม่ถูกต้อง ต้องเป็น Web App URL ที่ลงท้ายด้วย /exec'));
+      return;
+    }
+    if(!GAS_API_KEY || GAS_API_KEY.length < 20){
+      reject(new Error('ไม่พบ API KEY หรือ API KEY ไม่ถูกต้อง'));
       return;
     }
     const callbackName = 'gasCallback_' + Date.now() + '_' + Math.floor(Math.random()*100000);
@@ -180,14 +184,15 @@ function callGoogleSheet(params, timeoutMs=30000){
       finished = true; cleanup();
       reject(new Error('โหลดข้อมูลจาก Google Apps Script ไม่ได้'));
     };
-    script.src = GAS_API_URL + '?' + query.toString();
+    script.src = GAS_API_URL.split('?')[0] + '?' + query.toString();
     document.body.appendChild(script);
   });
 }
 
 async function loadFromGoogleSheet(){
-  if(!GAS_API_URL || GAS_API_URL.includes('https://script.google.com/macros/s/AKfycbwHwj14HyTWUy63MhNBOg43GAeENk4Qasv0WmCyGnAwzISEei4o7n-nCgvOLvv4wZ4-bA/exec')){
-    $('dataStatus').textContent='ยังไม่ได้เชื่อม Google Sheets';
+  if(!GAS_API_URL || !/^https:\/\/script\.google\.com\/macros\/s\/[^/]+\/exec$/.test(GAS_API_URL)){
+    $('dataStatus').textContent='URL Google Apps Script ไม่ถูกต้อง';
+    showMessage('กรุณาตรวจ URL Web App ให้ลงท้ายด้วย /exec','error');
     return;
   }
   try{
@@ -408,8 +413,8 @@ $('fileInput').addEventListener('change',async e=>{
   const previousRecords=records.slice();
   try{
     if(typeof XLSX==='undefined') throw new Error('ไม่สามารถโหลดตัวอ่าน Excel/CSV ได้ กรุณาตรวจอินเทอร์เน็ต');
-    if(!GAS_API_URL||GAS_API_URL.includes('https://script.google.com/macros/s/AKfycbwHwj14HyTWUy63MhNBOg43GAeENk4Qasv0WmCyGnAwzISEei4o7n-nCgvOLvv4wZ4-bA/exec')) throw new Error('ยังไม่ได้ตั้งค่า Web App URL ใน index.html');
-    if(!GAS_API_KEY||GAS_API_KEY.includes('เปลี่ยนค่านี้')) throw new Error('ยังไม่ได้ตั้งค่า API Key ใน index.html');
+    if(!GAS_API_URL || !/^https:\/\/script\.google\.com\/macros\/s\/[^/]+\/exec$/.test(GAS_API_URL)) throw new Error('URL Google Apps Script ไม่ถูกต้อง ต้องลงท้ายด้วย /exec');
+    if(!GAS_API_KEY || GAS_API_KEY.length < 20) throw new Error('ไม่พบ API Key หรือ API Key ไม่ถูกต้อง');
     $('dataStatus').textContent='กำลังอ่านไฟล์ '+file.name+'...';
     const buffer=await file.arrayBuffer();
     const workbook=XLSX.read(buffer,{type:'array',cellDates:true});
