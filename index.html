@@ -26,7 +26,8 @@
   <div class="max-w-7xl mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-3">
     <div class="flex items-center gap-3"><div class="w-3 h-3 rounded-full bg-emerald-400 animate-pulse"></div><div><div class="font-bold">PM 2.5 DATA CENTER</div><div class="text-[11px] text-sky-200">ต.เขาบายศรี อ.ท่าใหม่ จ.จันทบุรี</div></div></div>
     <div class="flex flex-wrap items-center gap-2">
-      <label class="cursor-pointer rounded-full bg-amber-400 hover:bg-amber-300 text-slate-900 px-4 py-2 text-xs font-bold">นำเข้า Excel / CSV และบันทึก<input id="fileInput" type="file" accept=".xlsx,.xls,.csv" class="hidden"></label>
+      <button id="importFileBtn" type="button" class="cursor-pointer rounded-full bg-amber-400 hover:bg-amber-300 text-slate-900 px-4 py-2 text-xs font-bold">นำเข้า Excel / CSV และบันทึก</button>
+      <input id="fileInput" type="file" accept=".xlsx,.xls,.csv,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel" class="hidden">
       <button id="downloadTemplate" class="rounded-full bg-white/15 hover:bg-white/25 border border-white/30 px-4 py-2 text-xs font-semibold">ดาวน์โหลดแบบฟอร์ม</button>
       <button onclick="window.print()" class="rounded-full bg-white/15 hover:bg-white/25 border border-white/30 px-4 py-2 text-xs font-semibold">พิมพ์ / PDF</button>
     </div>
@@ -147,7 +148,7 @@ const $ = id => document.getElementById(id);
 
 function callGoogleSheet(params, timeoutMs=30000){
   return new Promise((resolve,reject)=>{
-    if(!GAS_API_URL || GAS_API_URL.includes('https://script.google.com/macros/s/AKfycbwHwj14HyTWUy63MhNBOg43GAeENk4Qasv0WmCyGnAwzISEei4o7n-nCgvOLvv4wZ4-bA/exec')){
+    if(!GAS_API_URL || GAS_API_URL.includes('วาง_WEB_APP_URL')){
       reject(new Error('ยังไม่ได้ตั้งค่า Google Apps Script Web App URL'));
       return;
     }
@@ -274,23 +275,37 @@ function findColumn(headers, patterns){
   return headers.find(h => patterns.some(p => p.test(String(h).trim())));
 }
 function normalizeRows(rows){
-  if(!rows.length) throw new Error('ไม่พบข้อมูลในชีตแรกของไฟล์');
-  const headers = Object.keys(rows[0] || {});
-  const dateCol = findColumn(headers,[/^วันที่?$/i,/date/i,/วันตรวจ/i,/วันเวลา/i]);
-  const valueCol = findColumn(headers,[/pm\s*2[._ ]?5/i,/pm25/i,/ค่าฝุ่น/i,/ค่าเฉลี่ย/i,/concentration/i]);
-  if(!dateCol || !valueCol) throw new Error('หา column วันที่ หรือ PM 2.5 ไม่พบ กรุณาตรวจสอบชื่อหัวตาราง');
+  if(!Array.isArray(rows) || !rows.length) throw new Error('ไม่พบข้อมูลในแผ่นงาน');
+  const headers = Object.keys(rows.find(r=>r && Object.keys(r).length) || {});
+  const cleanHeader = h => String(h).replace(/^\\uFEFF/,'').replace(/\\s+/g,' ').trim();
+  const normalizedHeaders = headers.map(cleanHeader);
+  const dateCol = headers.find(h => {
+    const x=cleanHeader(h).toLowerCase();
+    return /^(วันที่|วันที่|date|datetime|วันตรวจ|วันเวลา)$/.test(x) || /วันที่|date|วันตรวจ|วันเวลา/.test(x);
+  });
+  const valueCol = headers.find(h => {
+    const x=cleanHeader(h).toLowerCase().replace(/\\s/g,'');
+    return /pm.?2.?5|pm25|ค่าฝุ่น|ค่าเฉลี่ย|concentration|µg.?m/.test(x);
+  });
+  if(!dateCol || !valueCol) {
+    throw new Error('ไม่พบหัวคอลัมน์วันที่และ PM2.5 (พบหัวตาราง: '+normalizedHeaders.join(', ')+')');
+  }
   const parsed=[];
-  rows.forEach((row,i)=>{
+  let skipped=0;
+  rows.forEach(row=>{
+    if(!row || row[dateCol]==='' || row[dateCol]==null) { skipped++; return; }
     const d=parseDate(row[dateCol]);
     const raw=String(row[valueCol] ?? '').replace(/,/g,'').trim();
     const v=Number(raw);
     if(d && raw!=='' && Number.isFinite(v) && v>=0){
       const dateKey=[d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');
       parsed.push({date:d,dateKey,year:d.getFullYear(),month:d.getMonth()+1,pm25:v});
-    }
+    } else skipped++;
   });
-  if(!parsed.length) throw new Error('ไม่พบแถวข้อมูลที่มีวันที่และค่า PM 2.5 เป็นตัวเลข');
-  return uniqueByDate(parsed);
+  if(!parsed.length) throw new Error('พบหัวตารางแล้ว แต่ไม่พบแถวที่มีวันที่และค่า PM2.5 เป็นตัวเลข กรุณาตรวจรูปแบบวันที่/ตัวเลข');
+  const unique=uniqueByDate(parsed);
+  unique.skippedRows=skipped;
+  return unique;
 }
 function showMessage(msg,type='info'){
   $('message').className='mt-4 rounded-xl p-3 text-sm '+(type==='error'?'bg-rose-50 text-rose-700 border border-rose-200':'bg-emerald-50 text-emerald-700 border border-emerald-200');
@@ -376,47 +391,70 @@ function renderAll(){
   dailyChart=makeChart(dailyChart,'dailyChart',dailyType,dailyLabels,[{label:'PM 2.5 (µg/m³)',data:clean.map(r=>r.pm25),backgroundColor:dailyType==='bar'?'#38bdf8':'rgba(2,132,199,.15)',borderColor:'#0284c7',borderWidth:dailyType==='line'?2:0,tension:.3,fill:dailyType==='line',pointRadius:dailyType==='line'?3:0,borderRadius:5}],{plugins:{legend:{display:false},datalabels:{display:true,anchor:'end',align:'top',clamp:true,clip:false,color:'#334155',font:{family:'Prompt',weight:'bold',size:9},formatter:v=>Number(v).toFixed(1)}}});
   $('dataTable').innerHTML=[...clean].sort((a,b)=>b.date-a.date).slice(0,100).map(r=>`<tr class="border-b border-slate-100"><td class="p-3">${r.date.toLocaleDateString('th-TH')}</td><td class="p-3 text-right font-bold">${fmt(r.pm25)}</td><td class="p-3">${level(r.pm25)}</td></tr>`).join('');
 }
+$('importFileBtn').addEventListener('click',()=> $('fileInput').click());
+
 $('fileInput').addEventListener('change',async e=>{
-  const file=e.target.files[0]; if(!file)return;
-  const previousRecords = records;
+  const file=e.target.files && e.target.files[0];
+  if(!file) return;
+  const previousRecords=records.slice();
+  const btn=$('importFileBtn');
+  btn.disabled=true;
+  btn.textContent='กำลังนำเข้า...';
   try{
-    if(GAS_API_URL.includes('https://script.google.com/macros/s/AKfycbwHwj14HyTWUy63MhNBOg43GAeENk4Qasv0WmCyGnAwzISEei4o7n-nCgvOLvv4wZ4-bA/exec')) {
-      throw new Error('ยังไม่ได้ตั้งค่า Google Sheets จึงไม่สามารถบันทึกข้อมูลถาวรได้');
+    if(typeof XLSX==='undefined') throw new Error('โหลดตัวอ่าน Excel ไม่สำเร็จ กรุณาตรวจอินเทอร์เน็ตแล้วเปิดเว็บใหม่');
+    if(GAS_API_URL.includes('วาง_WEB_APP_URL') || !GAS_API_URL.startsWith('https://script.google.com/macros/s/')) {
+      throw new Error('ยังไม่ได้ตั้งค่า Web App URL ของ Google Apps Script ใน index.html');
     }
-    $('dataStatus').textContent = 'กำลังอ่านไฟล์ Excel...';
+    if(GAS_API_KEY.includes('เปลี่ยนค่านี้') || GAS_API_KEY.trim().length<20) {
+      throw new Error('ยังไม่ได้ตั้งค่า GAS_API_KEY ให้ตรงกับ API_KEY ใน Code.gs');
+    }
+    $('dataStatus').textContent='กำลังอ่านไฟล์ '+file.name+'...';
     const buffer=await file.arrayBuffer();
-    const workbook=XLSX.read(buffer,{type:'array',cellDates:true});
-    if(!workbook.SheetNames.length) throw new Error('ไม่พบแผ่นงานในไฟล์ Excel');
-    const sheet=workbook.Sheets[workbook.SheetNames[0]];
-    const rows=XLSX.utils.sheet_to_json(sheet,{defval:''});
-    const importedRecords=normalizeRows(rows);
+    const workbook=XLSX.read(buffer,{type:'array',cellDates:true,raw:false});
+    if(!workbook.SheetNames || !workbook.SheetNames.length) throw new Error('ไม่พบแผ่นงานในไฟล์');
+    let imported=[];
+    const sheetErrors=[];
+    workbook.SheetNames.forEach(sheetName=>{
+      const ws=workbook.Sheets[sheetName];
+      const rows=XLSX.utils.sheet_to_json(ws,{defval:'',raw:false});
+      if(!rows.length) return;
+      try { imported=imported.concat(normalizeRows(rows)); }
+      catch(err) { sheetErrors.push(sheetName+': '+err.message); }
+    });
+    if(!imported.length) throw new Error(sheetErrors.join(' | ') || 'ไม่พบข้อมูลวันที่และค่า PM2.5 ในไฟล์');
+    imported=uniqueByDate(imported);
+    $('dataStatus').textContent=`อ่านข้อมูลได้ ${imported.length} วัน • กำลังบันทึก Google Sheets...`;
+    const savedCount=await saveToGoogleSheet(imported);
 
-    // Persist first. Do not replace the visible dashboard until Google Sheets confirms the save.
-    $('dataStatus').textContent = `กำลังบันทึก ${importedRecords.length.toLocaleString('th-TH')} รายการลง Google Sheets...`;
-    const savedCount = await saveToGoogleSheet(importedRecords);
-
-    // Read back from Google Sheets so the dashboard always reflects the persistent source of truth.
-    $('dataStatus').textContent = 'ตรวจสอบข้อมูลที่บันทึกใน Google Sheets...';
-    const result = await callGoogleSheet({action:'list'});
-    const savedRows = Array.isArray(result.rows) ? result.rows : [];
-    records = savedRows.length
-      ? normalizeRows(savedRows.map(r=>({วันที่:r.date, 'PM2.5':r.pm25})))
+    $('dataStatus').textContent='กำลังตรวจสอบข้อมูลที่บันทึก...';
+    const result=await callGoogleSheet({action:'list'});
+    const sheetRows=Array.isArray(result.rows)?result.rows:[];
+    const verified=sheetRows.length
+      ? normalizeRows(sheetRows.map(r=>({วันที่:r.date,'PM2.5':r.pm25})))
       : [];
-
-    populateFilters();
-    if(records.length) renderAll();
-    $('recordCount').textContent = `${records.length.toLocaleString('th-TH')} วัน`;
-    $('dataStatus').textContent = 'บันทึกและตรวจสอบข้อมูลใน Google Sheets สำเร็จ';
-    showMessage(`นำเข้า ${file.name} สำเร็จ • บันทึก/ปรับปรุง ${savedCount.toLocaleString('th-TH')} รายการ • ข้อมูลสะสมใน Google Sheets ${records.length.toLocaleString('th-TH')} วัน`,'success');
-  }catch(err){
-    // Keep the last known dashboard data if import or persistence fails.
-    records = previousRecords;
-    $('dataStatus').textContent = 'บันทึกข้อมูลไม่สำเร็จ';
-    $('recordCount').textContent = `${records.length.toLocaleString('th-TH')} วัน`;
-    if(records.length){ populateFilters(); renderAll(); }
-    showMessage((err.message||'ไม่สามารถนำเข้าข้อมูลได้') + ' — ระบบยังไม่ยืนยันการบันทึก กรุณาตรวจสอบการเชื่อมต่อ Google Sheets ก่อนปิดหน้าเว็บ','error');
+    if(verified.length < imported.length && savedCount>0) {
+      throw new Error(`บันทึกแล้วแต่ตรวจสอบจำนวนข้อมูลไม่ครบ (พบ ${verified.length} วัน จากที่นำเข้า ${imported.length} วัน)`);
+    }
+    records=verified;
+    if(records.length) {
+      populateFilters();
+      renderAll();
+    }
+    $('recordCount').textContent=`${records.length.toLocaleString('th-TH')} วัน`;
+    $('dataStatus').textContent='บันทึก Google Sheets สำเร็จ';
+    const extra=sheetErrors.length?` (ข้ามแผ่นงานที่อ่านไม่ได้: ${sheetErrors.join('; ')})`:'';
+    showMessage(`นำเข้าไฟล์ ${file.name} สำเร็จ • อ่านได้ ${imported.length} วัน • บันทึก/ปรับปรุง ${savedCount} รายการ • ข้อมูลสะสม ${records.length} วัน${extra}`,'success');
+  } catch(err) {
+    records=previousRecords;
+    $('dataStatus').textContent='นำเข้าหรือบันทึกไม่สำเร็จ';
+    $('recordCount').textContent=`${records.length.toLocaleString('th-TH')} วัน`;
+    if(records.length){populateFilters();renderAll();}
+    showMessage((err && err.message ? err.message : String(err))+' — ข้อมูลจะไม่ถือว่าบันทึกสำเร็จ กรุณาแก้ไขแล้วนำเข้าใหม่','error');
+  } finally {
+    btn.disabled=false;
+    btn.textContent='นำเข้า Excel / CSV และบันทึก';
+    e.target.value='';
   }
-  e.target.value='';
 });
 $('yearSelect').addEventListener('change',updateMonthOptions);
 $('monthSelect').addEventListener('change',renderAll);
@@ -434,7 +472,10 @@ $('exportCsv').addEventListener('click',()=>{
 });
 function downloadBlob(blob,name){const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;a.click();URL.revokeObjectURL(a.href);}
 
-window.addEventListener('load', loadFromGoogleSheet);
+window.addEventListener('load', ()=>{
+  if(typeof XLSX==='undefined') showMessage('ไม่สามารถโหลดตัวอ่าน Excel/CSV ได้ กรุณาตรวจสอบอินเทอร์เน็ตแล้วเปิดเว็บใหม่','error');
+  loadFromGoogleSheet();
+});
 </script>
 </body>
 </html>
