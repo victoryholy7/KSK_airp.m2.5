@@ -19,14 +19,16 @@
     .chart-wrap{position:relative;height:310px}
     @media(max-width:640px){.chart-wrap{height:260px}}
     input,select{outline:none}
-  </style>
+  label[for="fileInput"]:focus-within{outline:3px solid rgba(255,255,255,.8);outline-offset:3px}
+    </style>
 </head>
 <body class="min-h-screen pb-12">
 <header class="bg-[#002868] text-white sticky top-0 z-40 shadow-lg">
   <div class="max-w-7xl mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-3">
     <div class="flex items-center gap-3"><div class="w-3 h-3 rounded-full bg-emerald-400 animate-pulse"></div><div><div class="font-bold">PM 2.5 DATA CENTER</div><div class="text-[11px] text-sky-200">ต.เขาบายศรี อ.ท่าใหม่ จ.จันทบุรี</div></div></div>
     <div class="flex flex-wrap items-center gap-2">
-      <label class="cursor-pointer rounded-full bg-amber-400 hover:bg-amber-300 text-slate-900 px-4 py-2 text-xs font-bold">นำเข้า Excel / CSV และบันทึก<input id="fileInput" type="file" accept=".xlsx,.xls,.csv" class="hidden"></label>
+      <label for="fileInput" class="inline-flex items-center justify-center cursor-pointer rounded-full bg-amber-400 hover:bg-amber-300 text-slate-900 px-4 py-2 text-xs font-bold">นำเข้า Excel / CSV และบันทึก</label>
+      <input id="fileInput" type="file" accept=".xlsx,.xls,.csv,text/csv" class="sr-only" aria-label="เลือกไฟล์ Excel หรือ CSV">
       <button id="downloadTemplate" class="rounded-full bg-white/15 hover:bg-white/25 border border-white/30 px-4 py-2 text-xs font-semibold">ดาวน์โหลดแบบฟอร์ม</button>
       <button onclick="window.print()" class="rounded-full bg-white/15 hover:bg-white/25 border border-white/30 px-4 py-2 text-xs font-semibold">พิมพ์ / PDF</button>
     </div>
@@ -396,13 +398,17 @@ function renderAll(){
   dailyChart=makeChart(dailyChart,'dailyChart',dailyType,dailyLabels,[{label:'PM 2.5 (µg/m³)',data:clean.map(r=>r.pm25),backgroundColor:dailyType==='bar'?'#38bdf8':'rgba(2,132,199,.15)',borderColor:'#0284c7',borderWidth:dailyType==='line'?2:0,tension:.3,fill:dailyType==='line',pointRadius:dailyType==='line'?3:0,borderRadius:5}],{plugins:{legend:{display:false},datalabels:{display:true,anchor:'end',align:'top',clamp:true,clip:false,color:'#334155',font:{family:'Prompt',weight:'bold',size:9},formatter:v=>Number(v).toFixed(1)}}});
   $('dataTable').innerHTML=[...clean].sort((a,b)=>b.date-a.date).slice(0,100).map(r=>`<tr class="border-b border-slate-100"><td class="p-3">${r.date.toLocaleDateString('th-TH')}</td><td class="p-3 text-right font-bold">${fmt(r.pm25)}</td><td class="p-3">${level(r.pm25)}</td></tr>`).join('');
 }
+const importInput = document.getElementById('fileInput');
+if(importInput){
+  importInput.addEventListener('click',()=>{ $('dataStatus').textContent='กรุณาเลือกไฟล์ Excel หรือ CSV'; });
+}
 $('fileInput').addEventListener('change',async e=>{
   const file=e.target.files&&e.target.files[0];
   if(!file)return;
   const previousRecords=records.slice();
   try{
     if(typeof XLSX==='undefined') throw new Error('ไม่สามารถโหลดตัวอ่าน Excel/CSV ได้ กรุณาตรวจอินเทอร์เน็ต');
-    if(!GAS_API_URL||GAS_API_URL.includes('https://script.google.com/macros/s/AKfycbwHwj14HyTWUy63MhNBOg43GAeENk4Qasv0WmCyGnAwzISEei4o7n-nCgvOLvv4wZ4-bA/exec')) throw new Error('ยังไม่ได้ตั้งค่า Web App URL ใน index.html');
+    if(!GAS_API_URL||GAS_API_URL.includes('วhttps://script.google.com/macros/s/AKfycbwHwj14HyTWUy63MhNBOg43GAeENk4Qasv0WmCyGnAwzISEei4o7n-nCgvOLvv4wZ4-bA/exec')) throw new Error('ยังไม่ได้ตั้งค่า Web App URL ใน index.html');
     if(!GAS_API_KEY||GAS_API_KEY.includes('เปลี่ยนค่านี้')) throw new Error('ยังไม่ได้ตั้งค่า API Key ใน index.html');
     $('dataStatus').textContent='กำลังอ่านไฟล์ '+file.name+'...';
     const buffer=await file.arrayBuffer();
