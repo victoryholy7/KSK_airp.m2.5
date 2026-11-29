@@ -1,0 +1,389 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>PM 2.5 Dashboard | ต.เขาบายศรี</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-datalabels@2"></script>
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Prompt:wght@300;400;500;600;700;800&family=Sarabun:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <style>
+    body{font-family:Prompt,sans-serif;background:linear-gradient(180deg,#e0f2fe 0%,#f8fafc 45%,#eff6ff 100%);color:#0f172a}
+    .hero{background:linear-gradient(135deg,#00337c,#0369a1 65%,#0284c7)}
+    .panel{background:#fff;border:1px solid #dbeafe;border-radius:22px;box-shadow:0 12px 30px -8px rgba(3,105,161,.13)}
+    .kpi{background:linear-gradient(145deg,#fff,#f0f9ff);border:1px solid #dbeafe;border-radius:18px}
+    .tab{padding:10px 17px;border-radius:999px;font-weight:700;font-size:13px;color:#475569;background:#f1f5f9}
+    .tab.active{background:#0284c7;color:#fff;box-shadow:0 5px 14px #0284c744}
+    .chart-wrap{position:relative;height:310px}
+    @media(max-width:640px){.chart-wrap{height:260px}}
+    input,select{outline:none}
+  </style>
+</head>
+<body class="min-h-screen pb-12">
+<header class="bg-[#002868] text-white sticky top-0 z-40 shadow-lg">
+  <div class="max-w-7xl mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+    <div class="flex items-center gap-3"><div class="w-3 h-3 rounded-full bg-emerald-400 animate-pulse"></div><div><div class="font-bold">PM 2.5 DATA CENTER</div><div class="text-[11px] text-sky-200">ต.เขาบายศรี อ.ท่าใหม่ จ.จันทบุรี</div></div></div>
+    <div class="flex flex-wrap items-center gap-2">
+      <label class="cursor-pointer rounded-full bg-amber-400 hover:bg-amber-300 text-slate-900 px-4 py-2 text-xs font-bold">นำเข้า Excel / CSV และบันทึก<input id="fileInput" type="file" accept=".xlsx,.xls,.csv" class="hidden"></label>
+      <button id="downloadTemplate" class="rounded-full bg-white/15 hover:bg-white/25 border border-white/30 px-4 py-2 text-xs font-semibold">ดาวน์โหลดแบบฟอร์ม</button>
+      <button onclick="window.print()" class="rounded-full bg-white/15 hover:bg-white/25 border border-white/30 px-4 py-2 text-xs font-semibold">พิมพ์ / PDF</button>
+    </div>
+  </div>
+</header>
+
+<main class="max-w-7xl mx-auto px-4 sm:px-6 pt-6 space-y-6">
+  <section class="hero rounded-[28px] p-6 sm:p-9 text-white shadow-xl relative overflow-hidden">
+    <div class="absolute -right-12 -top-16 w-64 h-64 rounded-full bg-cyan-300/15 blur-2xl"></div>
+    <div class="relative">
+      <div class="text-xs sm:text-sm text-sky-100 font-semibold mb-2">ระบบติดตามและวิเคราะห์คุณภาพอากาศ</div>
+      <h1 class="text-2xl sm:text-4xl font-extrabold leading-tight">PM 2.5 Dashboard<br><span class="text-amber-300">ตำบลเขาบายศรี</span></h1>
+      <p class="mt-3 text-sm text-sky-100">วิเคราะห์ข้อมูลรายวัน รายเดือน และรายปี พร้อมเปรียบเทียบแนวโน้มจากข้อมูลจริง</p>
+      <div class="mt-5 flex flex-wrap items-center gap-3">
+        <span id="dataStatus" class="rounded-full bg-white/15 border border-white/25 px-3 py-1.5 text-xs">ยังไม่ได้อัปโหลดข้อมูล</span>
+        <span id="recordCount" class="text-xs text-sky-100">0 รายการ</span>
+      </div>
+    </div>
+  </section>
+
+  <section class="panel p-5 sm:p-6">
+    <div class="flex flex-wrap justify-between items-center gap-3 mb-4">
+      <div><h2 class="text-lg font-bold text-[#00337c]">ตัวกรองข้อมูล</h2><p class="text-xs text-slate-500">เลือกช่วงเวลาที่ต้องการดู ระบบจะคำนวณจากข้อมูลที่นำเข้า</p></div>
+      <button id="resetFilters" class="text-xs font-bold text-sky-700 hover:text-sky-900">ล้างตัวกรอง</button>
+    </div>
+    <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+      <label class="text-xs font-semibold text-slate-600">ปีที่วิเคราะห์
+        <select id="yearSelect" class="mt-1 w-full rounded-xl border border-slate-300 bg-white p-3 text-sm"><option value="">— อัปโหลดข้อมูลก่อน —</option></select>
+      </label>
+      <label class="text-xs font-semibold text-slate-600">เดือนที่วิเคราะห์
+        <select id="monthSelect" class="mt-1 w-full rounded-xl border border-slate-300 bg-white p-3 text-sm"><option value="">ทั้งปี</option></select>
+      </label>
+      <div class="rounded-xl bg-sky-50 border border-sky-100 p-3 flex flex-col justify-center"><span class="text-xs text-slate-500">ช่วงข้อมูลที่นำเข้า</span><strong id="dateRange" class="text-sm text-sky-800 mt-1">ยังไม่มีข้อมูล</strong></div>
+    </div>
+    <div id="message" class="hidden mt-4 rounded-xl p-3 text-sm"></div>
+  </section>
+
+  <section class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
+    <div class="kpi p-5"><div class="text-xs text-slate-500 font-semibold">ค่าเฉลี่ยตามตัวกรอง</div><div class="mt-2 flex items-baseline gap-2"><strong id="kpiAvg" class="text-3xl text-sky-700">—</strong><span class="text-xs text-slate-500">µg/m³</span></div><div id="kpiAvgHint" class="text-xs text-slate-400 mt-1">รอข้อมูล</div></div>
+    <div class="kpi p-5"><div class="text-xs text-slate-500 font-semibold">ค่าสูงสุด</div><div class="mt-2 flex items-baseline gap-2"><strong id="kpiMax" class="text-3xl text-amber-600">—</strong><span class="text-xs text-slate-500">µg/m³</span></div><div id="kpiMaxHint" class="text-xs text-slate-400 mt-1">—</div></div>
+    <div class="kpi p-5"><div class="text-xs text-slate-500 font-semibold">ค่าต่ำสุด</div><div class="mt-2 flex items-baseline gap-2"><strong id="kpiMin" class="text-3xl text-emerald-600">—</strong><span class="text-xs text-slate-500">µg/m³</span></div><div id="kpiMinHint" class="text-xs text-slate-400 mt-1">—</div></div>
+    <div class="kpi p-5"><div class="text-xs text-slate-500 font-semibold">จำนวนวันที่มีข้อมูล</div><div class="mt-2"><strong id="kpiCount" class="text-3xl text-[#00337c]">—</strong></div><div class="text-xs text-slate-400 mt-1">นับจากวันที่ไม่ซ้ำกัน</div></div>
+  </section>
+
+  <section class="panel p-5 sm:p-6">
+    <div class="flex flex-wrap justify-between items-center gap-3 mb-4">
+      <div><h2 class="text-lg font-bold text-[#00337c]">Dashboard เปรียบเทียบรายปี</h2><p class="text-xs text-slate-500">Year-over-Year • ค่าเฉลี่ยรายปีเทียบกับปีก่อนหน้า</p></div>
+      <span id="yoyBadge" class="rounded-full bg-slate-100 px-3 py-1.5 text-xs font-bold text-slate-600">รอข้อมูล</span>
+    </div>
+    <div class="grid grid-cols-1 md:grid-cols-3 gap-3 mb-4">
+      <div class="rounded-xl bg-slate-50 p-4"><div class="text-xs text-slate-500">ปีก่อนหน้า</div><strong id="yoyPrev" class="text-2xl text-slate-700">—</strong><span class="text-xs text-slate-500 ml-1">µg/m³</span><div id="yoyPrevLabel" class="text-xs text-slate-400 mt-1">—</div></div>
+      <div class="rounded-xl bg-sky-50 border border-sky-200 p-4"><div class="text-xs text-sky-700">ปีที่เลือก</div><strong id="yoyCurrent" class="text-2xl text-sky-700">—</strong><span class="text-xs text-slate-500 ml-1">µg/m³</span><div id="yoyCurrentLabel" class="text-xs text-slate-400 mt-1">—</div></div>
+      <div class="rounded-xl bg-amber-50 border border-amber-100 p-4"><div class="text-xs text-amber-800">ผลต่างจากปีก่อน</div><strong id="yoyDiff" class="text-2xl text-amber-700">—</strong><div id="yoyPct" class="text-xs text-amber-700 mt-1">—</div></div>
+    </div>
+    <div class="chart-wrap"><canvas id="yearChart"></canvas></div>
+    <p id="yoyNote" class="text-xs text-slate-500 mt-3">กราฟจะแสดงเฉพาะปีที่มีข้อมูลจริง</p>
+  </section>
+
+  <section class="panel p-5 sm:p-6">
+    <div class="flex flex-wrap justify-between items-center gap-3 mb-4">
+      <div><h2 class="text-lg font-bold text-[#00337c]">Dashboard เปรียบเทียบรายเดือน</h2><p class="text-xs text-slate-500">Month-over-Month • เปรียบเทียบเดือนที่เลือกกับเดือนก่อนหน้า</p></div>
+      <span id="momBadge" class="rounded-full bg-slate-100 px-3 py-1.5 text-xs font-bold text-slate-600">รอข้อมูล</span>
+    </div>
+    <div class="grid grid-cols-1 md:grid-cols-3 gap-3 mb-4">
+      <div class="rounded-xl bg-slate-50 p-4"><div class="text-xs text-slate-500">เดือนก่อนหน้า</div><strong id="momPrev" class="text-2xl text-slate-700">—</strong><span class="text-xs text-slate-500 ml-1">µg/m³</span><div id="momPrevLabel" class="text-xs text-slate-400 mt-1">—</div></div>
+      <div class="rounded-xl bg-sky-50 border border-sky-200 p-4"><div class="text-xs text-sky-700">เดือนที่เลือก</div><strong id="momCurrent" class="text-2xl text-sky-700">—</strong><span class="text-xs text-slate-500 ml-1">µg/m³</span><div id="momCurrentLabel" class="text-xs text-slate-400 mt-1">—</div></div>
+      <div class="rounded-xl bg-amber-50 border border-amber-100 p-4"><div class="text-xs text-amber-800">ผลต่างจากเดือนก่อน</div><strong id="momDiff" class="text-2xl text-amber-700">—</strong><div id="momPct" class="text-xs text-amber-700 mt-1">—</div></div>
+    </div>
+    <div class="chart-wrap"><canvas id="monthChart"></canvas></div>
+  </section>
+
+  <section class="panel p-5 sm:p-6">
+    <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
+      <div><h2 class="text-lg font-bold text-[#00337c]">แนวโน้มค่าฝุ่นรายวัน</h2><p class="text-xs text-slate-500">แสดงข้อมูลรายวันของเดือนที่เลือก หรือภาพรวมทั้งปี</p></div>
+      <div class="flex gap-2"><button class="tab active" id="barBtn">กราฟแท่ง</button><button class="tab" id="lineBtn">กราฟเส้น</button></div>
+    </div>
+    <div class="chart-wrap"><canvas id="dailyChart"></canvas></div>
+  </section>
+
+  <section class="panel p-5 sm:p-6">
+    <div class="flex flex-wrap justify-between items-center gap-2 mb-3"><div><h2 class="text-lg font-bold text-[#00337c]">ข้อมูลที่นำเข้า</h2><p class="text-xs text-slate-500">ตรวจสอบข้อมูลก่อนนำไปวิเคราะห์</p></div><button id="exportCsv" class="rounded-full bg-sky-700 hover:bg-sky-800 text-white px-4 py-2 text-xs font-bold">ส่งออกข้อมูล CSV</button></div>
+    <div class="overflow-x-auto"><table class="w-full text-sm min-w-[520px]"><thead class="bg-sky-50 text-sky-900"><tr><th class="p-3 text-left rounded-l-lg">วันที่</th><th class="p-3 text-right">PM 2.5 (µg/m³)</th><th class="p-3 text-left rounded-r-lg">ระดับคุณภาพอากาศ*</th></tr></thead><tbody id="dataTable"><tr><td colspan="3" class="p-6 text-center text-slate-400">ยังไม่มีข้อมูล กรุณาอัปโหลด Excel หรือ CSV</td></tr></tbody></table></div>
+    <p class="text-[11px] text-slate-400 mt-3">*ระดับในตารางใช้เกณฑ์ที่กำหนดไว้ในหน้าเว็บนี้เพื่อสรุปผลเบื้องต้น ควรตรวจสอบเกณฑ์มาตรฐานที่หน่วยงานใช้อีกครั้ง</p>
+  </section>
+
+  <footer class="text-center text-xs text-slate-500 py-3">PM 2.5 DATA CENTER • ต.เขาบายศรี อ.ท่าใหม่ จ.จันทบุรี</footer>
+</main>
+
+<script>
+const MONTHS = ['มกราคม','กุมภาพันธ์','มีนาคม','เมษายน','พฤษภาคม','มิถุนายน','กรกฎาคม','สิงหาคม','กันยายน','ตุลาคม','พฤศจิกายน','ธันวาคม'];
+let records = [];
+let yearChart = null, monthChart = null, dailyChart = null;
+let dailyType = 'bar';
+
+// ตั้งค่า URL และ API KEY จาก Google Apps Script ก่อนใช้งานจริง
+const GAS_API_URL = 'วาง_WEB_APP_URL_ที่ได้จาก_Google_Apps_Script_ตรงนี้';
+const GAS_API_KEY = 'เปลี่ยนค่านี้ให้ตรงกับ API_KEY ใน Code.gs';
+
+const $ = id => document.getElementById(id);
+
+function callGoogleSheet(params, timeoutMs=30000){
+  return new Promise((resolve,reject)=>{
+    if(!GAS_API_URL || GAS_API_URL.includes('วาง_WEB_APP_URL')){
+      reject(new Error('ยังไม่ได้ตั้งค่า Google Apps Script Web App URL'));
+      return;
+    }
+    const callbackName = 'gasCallback_' + Date.now() + '_' + Math.floor(Math.random()*100000);
+    const script = document.createElement('script');
+    let finished = false;
+    const timer = setTimeout(()=>{
+      if(finished) return;
+      finished = true;
+      cleanup();
+      reject(new Error('เชื่อมต่อ Google Sheets ไม่สำเร็จ กรุณาตรวจสอบ URL และการ Deploy'));
+    }, timeoutMs);
+    function cleanup(){
+      clearTimeout(timer);
+      try{ delete window[callbackName]; }catch(e){ window[callbackName]=undefined; }
+      if(script.parentNode) script.parentNode.removeChild(script);
+    }
+    window[callbackName] = data => {
+      if(finished) return;
+      finished = true;
+      cleanup();
+      if(!data || data.ok !== true) reject(new Error(data?.error || 'Google Sheets ส่งข้อมูลกลับไม่สำเร็จ'));
+      else resolve(data);
+    };
+    const query = new URLSearchParams({...params, key:GAS_API_KEY, callback:callbackName});
+    script.onerror = ()=>{
+      if(finished) return;
+      finished = true; cleanup();
+      reject(new Error('โหลดข้อมูลจาก Google Apps Script ไม่ได้'));
+    };
+    script.src = GAS_API_URL + '?' + query.toString();
+    document.body.appendChild(script);
+  });
+}
+
+async function loadFromGoogleSheet(){
+  if(GAS_API_URL.includes('วาง_WEB_APP_URL')) {
+    $('dataStatus').textContent = 'ยังไม่ได้เชื่อม Google Sheets';
+    return;
+  }
+  try{
+    $('dataStatus').textContent = 'กำลังโหลดข้อมูลจาก Google Sheets...';
+    const result = await callGoogleSheet({action:'list'});
+    records = normalizeRows(result.rows.map(r=>({วันที่:r.date, 'PM2.5':r.pm25})));
+    $('dataStatus').textContent = 'เชื่อมต่อ Google Sheets แล้ว';
+    $('recordCount').textContent = `${records.length.toLocaleString('th-TH')} วัน`;
+    if(records.length){
+      populateFilters();
+      showMessage(`โหลดข้อมูลจาก Google Sheets สำเร็จ ${records.length.toLocaleString('th-TH')} รายการ`,'success');
+    } else {
+      $('dataStatus').textContent = 'เชื่อมต่อแล้ว • ยังไม่มีข้อมูล';
+      $('recordCount').textContent = '0 รายการ';
+    }
+  }catch(err){
+    $('dataStatus').textContent = 'เชื่อมต่อ Google Sheets ไม่สำเร็จ';
+    showMessage(err.message,'error');
+  }
+}
+
+async function saveToGoogleSheet(data){
+  const CHUNK_SIZE = 10;
+  let saved = 0;
+  for(let i=0;i<data.length;i+=CHUNK_SIZE){
+    const chunk = data.slice(i,i+CHUNK_SIZE).map(r=>({
+      date:r.dateKey,
+      pm25:r.pm25
+    }));
+    const result = await callGoogleSheet({
+      action:'save',
+      data:JSON.stringify(chunk)
+    });
+    saved += Number(result.saved || 0);
+    $('dataStatus').textContent = `กำลังบันทึก Google Sheets ${Math.min(i+CHUNK_SIZE,data.length).toLocaleString('th-TH')}/${data.length.toLocaleString('th-TH')}`;
+  }
+  $('dataStatus').textContent = 'บันทึกข้อมูลลง Google Sheets แล้ว';
+  return saved;
+}
+const fmt = n => Number.isFinite(n) ? n.toFixed(2) : '—';
+const avg = arr => arr.length ? arr.reduce((s,x)=>s+x.pm25,0)/arr.length : null;
+const uniqueByDate = arr => {
+  const map = new Map();
+  arr.forEach(r => map.set(r.dateKey, r));
+  return [...map.values()].sort((a,b)=>a.date-b.date);
+};
+function level(v){
+  if(v<=25) return 'ดีมาก';
+  if(v<=50) return 'ดี';
+  if(v<=100) return 'ปานกลาง';
+  if(v<=200) return 'เริ่มมีผลกระทบ';
+  return 'มีผลกระทบต่อสุขภาพ';
+}
+function parseDate(value){
+  if(value instanceof Date && !isNaN(value)) return value;
+  if(typeof value === 'number' && value > 20000 && value < 80000){
+    const d = XLSX.SSF.parse_date_code(value);
+    if(d) return new Date(d.y,d.m-1,d.d);
+  }
+  if(value == null || value === '') return null;
+  const s = String(value).trim();
+  // รองรับ dd/mm/yyyy, dd-mm-yyyy และปี พ.ศ.
+  let m = s.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{2,4})/);
+  if(m){
+    let y = Number(m[3]); if(y < 100) y += 2000; if(y > 2400) y -= 543;
+    const d = new Date(y,Number(m[2])-1,Number(m[1]));
+    return isNaN(d) ? null : d;
+  }
+  // รองรับ yyyy-mm-dd
+  m = s.match(/^(\d{4})[\/\-](\d{1,2})[\/\-](\d{1,2})/);
+  if(m){
+    let y=Number(m[1]); if(y>2400) y-=543;
+    const d=new Date(y,Number(m[2])-1,Number(m[3])); return isNaN(d)?null:d;
+  }
+  const d = new Date(s);
+  return isNaN(d) ? null : d;
+}
+function findColumn(headers, patterns){
+  return headers.find(h => patterns.some(p => p.test(String(h).trim())));
+}
+function normalizeRows(rows){
+  if(!rows.length) throw new Error('ไม่พบข้อมูลในชีตแรกของไฟล์');
+  const headers = Object.keys(rows[0] || {});
+  const dateCol = findColumn(headers,[/^วันที่?$/i,/date/i,/วันตรวจ/i,/วันเวลา/i]);
+  const valueCol = findColumn(headers,[/pm\s*2[._ ]?5/i,/pm25/i,/ค่าฝุ่น/i,/ค่าเฉลี่ย/i,/concentration/i]);
+  if(!dateCol || !valueCol) throw new Error('หา column วันที่ หรือ PM 2.5 ไม่พบ กรุณาตรวจสอบชื่อหัวตาราง');
+  const parsed=[];
+  rows.forEach((row,i)=>{
+    const d=parseDate(row[dateCol]);
+    const raw=String(row[valueCol] ?? '').replace(/,/g,'').trim();
+    const v=Number(raw);
+    if(d && raw!=='' && Number.isFinite(v) && v>=0){
+      const dateKey=[d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');
+      parsed.push({date:d,dateKey,year:d.getFullYear(),month:d.getMonth()+1,pm25:v});
+    }
+  });
+  if(!parsed.length) throw new Error('ไม่พบแถวข้อมูลที่มีวันที่และค่า PM 2.5 เป็นตัวเลข');
+  return uniqueByDate(parsed);
+}
+function showMessage(msg,type='info'){
+  $('message').className='mt-4 rounded-xl p-3 text-sm '+(type==='error'?'bg-rose-50 text-rose-700 border border-rose-200':'bg-emerald-50 text-emerald-700 border border-emerald-200');
+  $('message').textContent=msg; $('message').classList.remove('hidden');
+}
+function monthKey(y,m){return `${y}-${String(m).padStart(2,'0')}`;}
+function monthLabel(y,m){return `${MONTHS[m-1]} ${y+543}`;}
+function groupMonth(data){
+  const g={}; data.forEach(r=>{const k=monthKey(r.year,r.month);(g[k]??=[]).push(r);}); return g;
+}
+function groupYear(data){
+  const g={}; data.forEach(r=>(g[r.year]??=[]).push(r)); return g;
+}
+function populateFilters(){
+  const years=[...new Set(records.map(r=>r.year))].sort((a,b)=>a-b);
+  $('yearSelect').innerHTML=years.map(y=>`<option value="${y}">${y+543}</option>`).join('');
+  const selected=years[years.length-1]; $('yearSelect').value=selected;
+  updateMonthOptions();
+}
+function updateMonthOptions(){
+  const y=Number($('yearSelect').value);
+  const months=[...new Set(records.filter(r=>r.year===y).map(r=>r.month))].sort((a,b)=>a-b);
+  $('monthSelect').innerHTML='<option value="">ทั้งปี</option>'+months.map(m=>`<option value="${m}">${MONTHS[m-1]}</option>`).join('');
+  renderAll();
+}
+function compare(curr,prev,ids,prefix){
+  const c=avg(curr||[]), p=avg(prev||[]);
+  $(ids.current).textContent=fmt(c); $(ids.prev).textContent=fmt(p);
+  if(ids.currentLabel) $(ids.currentLabel).textContent=curr?.length?`${curr.length} วันมีข้อมูล`:'ไม่มีข้อมูล';
+  if(ids.prevLabel) $(ids.prevLabel).textContent=prev?.length?`${prev.length} วันมีข้อมูล`:'ไม่มีข้อมูล';
+  if(c===null || p===null){
+    $(ids.diff).textContent='—'; $(ids.pct).textContent='ข้อมูลเปรียบเทียบไม่ครบ'; $(ids.badge).textContent='ข้อมูลไม่ครบ'; return;
+  }
+  const d=c-p, pct=p!==0?d/p*100:null, sign=d>0?'+':'';
+  $(ids.diff).textContent=sign+fmt(d);
+  $(ids.pct).textContent=pct===null?'คำนวณเปอร์เซ็นต์ไม่ได้':`${sign}${pct.toFixed(1)}% จากช่วงก่อน`;
+  const better=d<=0;
+  $(ids.badge).textContent=better?'ค่าเฉลี่ยลดลง (แนวโน้มดีขึ้น)':'ค่าเฉลี่ยเพิ่มขึ้น (ควรเฝ้าระวัง)';
+  $(ids.badge).className='rounded-full px-3 py-1.5 text-xs font-bold '+(better?'bg-emerald-100 text-emerald-800':'bg-amber-100 text-amber-800');
+}
+function makeChart(old,canvas,type,labels,datasets,options={}){
+  if(old) old.destroy();
+  return new Chart($(canvas),{type,data:{labels,datasets},plugins:[ChartDataLabels],options:{
+    responsive:true,maintainAspectRatio:false,
+    plugins:{legend:{position:'bottom',labels:{font:{family:'Prompt'}}},datalabels:{display:labels.length<=18,anchor:'end',align:'top',color:'#334155',font:{family:'Prompt',weight:'bold',size:10},formatter:v=>Number(v).toFixed(1)},tooltip:{titleFont:{family:'Prompt'},bodyFont:{family:'Prompt'}}},
+    scales:{y:{beginAtZero:true,grid:{color:'#e2e8f0'},ticks:{font:{family:'Prompt'}}},x:{grid:{display:false},ticks:{font:{family:'Prompt'},maxRotation:45,minRotation:0}}},
+    ...options
+  }});
+}
+function renderAll(){
+  if(!records.length)return;
+  const y=Number($('yearSelect').value), m=$('monthSelect').value?Number($('monthSelect').value):null;
+  const yearData=records.filter(r=>r.year===y);
+  const selected=m?yearData.filter(r=>r.month===m):yearData;
+  const clean=uniqueByDate(selected);
+  $('kpiAvg').textContent=fmt(avg(clean)); $('kpiMax').textContent=fmt(Math.max(...clean.map(r=>r.pm25)));
+  $('kpiMin').textContent=fmt(Math.min(...clean.map(r=>r.pm25))); $('kpiCount').textContent=clean.length;
+  const maxR=clean.reduce((a,b)=>a.pm25>b.pm25?a:b), minR=clean.reduce((a,b)=>a.pm25<b.pm25?a:b);
+  $('kpiAvgHint').textContent=m?monthLabel(y,m):`ปี ${y+543}`;
+  $('kpiMaxHint').textContent=`${maxR.date.toLocaleDateString('th-TH')}`;
+  $('kpiMinHint').textContent=`${minR.date.toLocaleDateString('th-TH')}`;
+  const dates=records.map(r=>r.date).sort((a,b)=>a-b);
+  $('dateRange').textContent=`${dates[0].toLocaleDateString('th-TH')} – ${dates[dates.length-1].toLocaleDateString('th-TH')}`;
+
+  // Year-over-year: เลือกปีที่มีข้อมูลจริงก่อนหน้า 1 ปี
+  const years=groupYear(records), prevYear=y-1;
+  compare(years[y]||[],years[prevYear]||[],{current:'yoyCurrent',prev:'yoyPrev',diff:'yoyDiff',pct:'yoyPct',badge:'yoyBadge',currentLabel:'yoyCurrentLabel',prevLabel:'yoyPrevLabel'});
+  $('yoyCurrentLabel').textContent=`ปี ${y+543}`; $('yoyPrevLabel').textContent=`ปี ${prevYear+543}`;
+  const yearLabels=Object.keys(years).map(Number).sort((a,b)=>a-b);
+  yearChart=makeChart(yearChart,'yearChart','bar',yearLabels.map(v=>String(v+543)),[{label:'ค่าเฉลี่ย PM 2.5',data:yearLabels.map(v=>avg(years[v])),backgroundColor:'#38bdf8',borderRadius:8}],{plugins:{legend:{display:false},datalabels:{display:true,formatter:v=>Number(v).toFixed(1)}}});
+  $('yoyNote').textContent=`มีข้อมูล ${yearLabels.length} ปี: ${yearLabels.map(v=>v+543).join(', ')} • ระบบไม่ประมาณค่าปีที่ไม่มีข้อมูล`;
+
+  // Month-over-month
+  const months=groupMonth(records), prevDate=new Date(y,(m||1)-2,1), currM=m||Math.max(...yearData.map(r=>r.month));
+  const prevY=currM===1?y-1:y, prevM=currM===1?12:currM-1;
+  const currRows=months[monthKey(y,currM)]||[], prevRows=months[monthKey(prevY,prevM)]||[];
+  compare(currRows,prevRows,{current:'momCurrent',prev:'momPrev',diff:'momDiff',pct:'momPct',badge:'momBadge',currentLabel:'momCurrentLabel',prevLabel:'momPrevLabel'});
+  $('momCurrentLabel').textContent=monthLabel(y,currM); $('momPrevLabel').textContent=monthLabel(prevY,prevM);
+  monthChart=makeChart(monthChart,'monthChart','bar',[monthLabel(prevY,prevM),monthLabel(y,currM)],[{label:'ค่าเฉลี่ย PM 2.5',data:[avg(prevRows),avg(currRows)],backgroundColor:['#94a3b8','#0284c7'],borderRadius:8}],{plugins:{legend:{display:false},datalabels:{display:true,formatter:v=>v==null?'ไม่มีข้อมูล':Number(v).toFixed(1)}}});
+
+  // Daily chart (all year if month is not selected)
+  const dailyLabels=clean.map(r=>r.date.toLocaleDateString('th-TH',{day:'numeric',month:'short'}));
+  dailyChart=makeChart(dailyChart,'dailyChart',dailyType,dailyLabels,[{label:'PM 2.5 (µg/m³)',data:clean.map(r=>r.pm25),backgroundColor:dailyType==='bar'?'#38bdf8':'rgba(2,132,199,.15)',borderColor:'#0284c7',borderWidth:dailyType==='line'?2:0,tension:.3,fill:dailyType==='line',pointRadius:dailyType==='line'?3:0,borderRadius:5}],{plugins:{legend:{display:false},datalabels:{display:clean.length<=15,formatter:v=>Number(v).toFixed(1)}}});
+  $('dataTable').innerHTML=[...clean].sort((a,b)=>b.date-a.date).slice(0,100).map(r=>`<tr class="border-b border-slate-100"><td class="p-3">${r.date.toLocaleDateString('th-TH')}</td><td class="p-3 text-right font-bold">${fmt(r.pm25)}</td><td class="p-3">${level(r.pm25)}</td></tr>`).join('');
+}
+$('fileInput').addEventListener('change',async e=>{
+  const file=e.target.files[0]; if(!file)return;
+  try{
+    const buffer=await file.arrayBuffer();
+    const workbook=XLSX.read(buffer,{type:'array',cellDates:true});
+    const sheet=workbook.Sheets[workbook.SheetNames[0]];
+    const rows=XLSX.utils.sheet_to_json(sheet,{defval:''});
+    records=normalizeRows(rows);
+    $('recordCount').textContent=`${records.length.toLocaleString('th-TH')} วัน`;
+    $('message').classList.add('hidden'); populateFilters();
+    showMessage(`อ่านไฟล์สำเร็จ ${records.length.toLocaleString('th-TH')} รายการ กำลังบันทึกลง Google Sheets...`,'success');
+    const savedCount = await saveToGoogleSheet(records);
+    showMessage(`นำเข้าข้อมูลและบันทึกลง Google Sheets สำเร็จ ${savedCount.toLocaleString('th-TH')} รายการ`,'success');
+  }catch(err){showMessage(err.message||'ไม่สามารถอ่านไฟล์ได้','error');}
+  e.target.value='';
+});
+$('yearSelect').addEventListener('change',updateMonthOptions);
+$('monthSelect').addEventListener('change',renderAll);
+$('resetFilters').addEventListener('click',()=>{if(records.length){const ys=records.map(r=>r.year);$('yearSelect').value=Math.max(...ys);updateMonthOptions();}});
+$('barBtn').addEventListener('click',()=>{dailyType='bar';$('barBtn').classList.add('active');$('lineBtn').classList.remove('active');renderAll();});
+$('lineBtn').addEventListener('click',()=>{dailyType='line';$('lineBtn').classList.add('active');$('barBtn').classList.remove('active');renderAll();});
+$('downloadTemplate').addEventListener('click',()=>{
+  const csv='วันที่,PM2.5\n01/01/2025,12.5\n02/01/2025,14.2\n03/01/2025,10.8\n';
+  const blob=new Blob(['\ufeff'+csv],{type:'text/csv;charset=utf-8;'}); downloadBlob(blob,'PM25_template.csv');
+});
+$('exportCsv').addEventListener('click',()=>{
+  if(!records.length){showMessage('ยังไม่มีข้อมูลสำหรับส่งออก','error');return;}
+  const rows=['วันที่,PM2.5',...records.map(r=>`${r.dateKey},${r.pm25}`)].join('\n');
+  downloadBlob(new Blob(['\ufeff'+rows],{type:'text/csv;charset=utf-8;'}),'PM25_data_export.csv');
+});
+function downloadBlob(blob,name){const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;a.click();URL.revokeObjectURL(a.href);}
+
+window.addEventListener('load', loadFromGoogleSheet);
+</script>
+</body>
+</html>
