@@ -166,7 +166,7 @@ function callGoogleSheet(params, timeoutMs=30000){
 }
 
 async function loadFromGoogleSheet(){
-  if(GAS_API_URL.includes('วาง_WEB_APP_URL')) {
+  if(GAS_API_URL.includes('https://script.google.com/macros/library/d/1L48n6fLE00x_KF67McKeFZHJBdx3mSwNn2RcRF4IFxMb62pYld-amGRG/2')) {
     $('dataStatus').textContent = 'ยังไม่ได้เชื่อม Google Sheets';
     return;
   }
