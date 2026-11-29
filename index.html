@@ -125,6 +125,14 @@
         <p id="dailySubtitle" class="text-xs text-slate-500 mt-1">แสดงตัวเลขค่าฝุ่นรายวัน แบ่งสีตามเกณฑ์คุณภาพอากาศ</p>
       </div>
       <div class="flex flex-wrap items-center gap-2">
+        <label class="text-xs font-semibold text-slate-600">เลือกเดือน
+          <select id="dailyMonthSelect" class="ml-1 rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs">
+            <option value="all">ทุกเดือน</option>
+          </select>
+        </label>
+        <label class="inline-flex items-center gap-2 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-700 cursor-pointer">
+          <input id="comparePrevMonth" type="checkbox" class="accent-emerald-600"> เทียบเดือนก่อนหน้า
+        </label>
         <label class="inline-flex items-center gap-2 rounded-full border border-indigo-200 bg-indigo-50 px-3 py-2 text-xs font-semibold text-indigo-700 cursor-pointer">
           <input id="dailyValueToggle" type="checkbox" checked class="accent-indigo-600"> # ซ่อน/แสดงตัวเลข
         </label>
@@ -369,7 +377,21 @@ function updateMonthOptions(){
   const y=Number($('yearSelect').value);
   const months=[...new Set(records.filter(r=>r.year===y).map(r=>r.month))].sort((a,b)=>a-b);
   $('monthSelect').innerHTML='<option value="">ทั้งปี</option>'+months.map(m=>`<option value="${m}">${MONTHS[m-1]}</option>`).join('');
+  updateDailyMonthOptions();
   renderAll();
+}
+function updateDailyMonthOptions(){
+  const y=Number($('yearSelect').value);
+  const months=[...new Set(records.filter(r=>r.year===y).map(r=>r.month))].sort((a,b)=>a-b);
+  const current=$('dailyMonthSelect').value;
+  $('dailyMonthSelect').innerHTML='<option value="all">ทุกเดือน</option>'+months.map(m=>`<option value="${m}">${MONTHS[m-1]}</option>`).join('');
+  const globalMonth=$('monthSelect').value;
+  const preferred=current && (current==='all' || months.includes(Number(current))) ? current
+    : (globalMonth && months.includes(Number(globalMonth)) ? globalMonth : 'all');
+  $('dailyMonthSelect').value=preferred;
+  if(preferred==='all') $('comparePrevMonth').checked=false;
+  $('comparePrevMonth').disabled=(preferred==='all');
+  $('comparePrevMonth').parentElement.classList.toggle('opacity-50',preferred==='all');
 }
 function compare(curr,prev,ids,prefix){
   const c=avg(curr||[]), p=avg(prev||[]);
@@ -426,35 +448,92 @@ function renderAll(){
   $('momCurrentLabel').textContent=monthLabel(y,currM); $('momPrevLabel').textContent=monthLabel(prevY,prevM);
   monthChart=makeChart(monthChart,'monthChart','bar',[monthLabel(prevY,prevM),monthLabel(y,currM)],[{label:'ค่าเฉลี่ย PM 2.5',data:[avg(prevRows),avg(currRows)],backgroundColor:['#94a3b8','#0284c7'],borderRadius:8}],{plugins:{legend:{display:false},datalabels:{display:true,formatter:v=>v==null?'ไม่มีข้อมูล':Number(v).toFixed(1)}}});
 
-  // Daily chart — สีแท่งแบ่งตามระดับค่าฝุ่น พร้อมเส้นเกณฑ์ 25 µg/m³
-  const dailyLabels=clean.map(r=>r.date.toLocaleDateString('th-TH',{day:'numeric',month:'short'}));
-  const dailyValues=clean.map(r=>Number(r.pm25));
-  const dailyColors=dailyValues.map(v=>v<=25?'#0ea5e9':v<=50?'#10b981':'#fbbf24');
-  const dailySubtitle=clean.length
-    ? `แสดงตัวเลขค่าฝุ่นรายวัน (${clean[0].date.toLocaleDateString('th-TH',{day:'numeric',month:'short'})} – ${clean[clean.length-1].date.toLocaleDateString('th-TH',{day:'numeric',month:'short',year:'numeric'})}) แบ่งสีตามเกณฑ์คุณภาพอากาศ`
-    : 'ยังไม่มีข้อมูลรายวัน';
+  // Daily chart — เลือกดูทุกเดือนหรือเดือนที่ต้องการ และเปรียบเทียบเดือนก่อนหน้าได้
+  const dailyMonthValue=$('dailyMonthSelect').value || 'all';
+  const doCompare=$('comparePrevMonth').checked && dailyMonthValue!=='all';
+  let dailyRows=[], previousRows=[], dailyLabels=[], dailyDatasets=[];
+  let dailyTitle='ทุกเดือน';
+
+  const colorByLevel=v=>v<=25?'#0ea5e9':v<=50?'#10b981':'#fbbf24';
+  if(dailyMonthValue==='all'){
+    dailyRows=uniqueByDate(yearData);
+    dailyLabels=dailyRows.map(r=>r.date.toLocaleDateString('th-TH',{day:'numeric',month:'short'}));
+    const vals=dailyRows.map(r=>Number(r.pm25));
+    const colors=vals.map(colorByLevel);
+    dailyDatasets=[{
+      label:'PM 2.5 (µg/m³)',data:vals,
+      backgroundColor:dailyType==='bar'?colors:'rgba(14,165,233,.12)',
+      borderColor:dailyType==='bar'?colors:'#0ea5e9',
+      borderWidth:dailyType==='bar'?0:2,tension:.3,fill:dailyType==='line',
+      pointRadius:dailyType==='line'?3:0,pointBackgroundColor:colors,pointBorderColor:colors,
+      borderRadius:5,maxBarThickness:22
+    }];
+    dailyTitle=`ทุกเดือน ปี ${y+543}`;
+  }else{
+    const chosenMonth=Number(dailyMonthValue);
+    const currDateRows=uniqueByDate(yearData.filter(r=>r.month===chosenMonth));
+    dailyRows=currDateRows;
+    const prevDate=new Date(y,chosenMonth-2,1);
+    const prevY=prevDate.getFullYear(), prevM=prevDate.getMonth()+1;
+    previousRows=doCompare?uniqueByDate(records.filter(r=>r.year===prevY && r.month===prevM)):[];
+    dailyLabels=Array.from({length:Math.max(
+      currDateRows.length?Math.max(...currDateRows.map(r=>r.date.getDate())):0,
+      previousRows.length?Math.max(...previousRows.map(r=>r.date.getDate())):0
+    )},(_,i)=>String(i+1));
+
+    const mapByDay=rows=>new Map(rows.map(r=>[r.date.getDate(),Number(r.pm25)]));
+    const currMap=mapByDay(currDateRows), prevMap=mapByDay(previousRows);
+    if(doCompare){
+      dailyDatasets=[
+        {label:monthLabel(prevY,prevM),data:dailyLabels.map((_,i)=>prevMap.has(i+1)?prevMap.get(i+1):null),
+          backgroundColor:'rgba(148,163,184,.18)',borderColor:'#64748b',borderWidth:2,tension:.3,fill:false,
+          pointRadius:3,pointBackgroundColor:'#64748b',spanGaps:false},
+        {label:monthLabel(y,chosenMonth),data:dailyLabels.map((_,i)=>currMap.has(i+1)?currMap.get(i+1):null),
+          backgroundColor:dailyType==='bar'?dailyLabels.map((_,i)=>currMap.has(i+1)?colorByLevel(currMap.get(i+1)):'#0284c7'):'rgba(14,165,233,.12)',
+          borderColor:'#0ea5e9',borderWidth:2,tension:.3,fill:false,pointRadius:3,
+          pointBackgroundColor:dailyLabels.map((_,i)=>currMap.has(i+1)?colorByLevel(currMap.get(i+1)):'#0ea5e9'),
+          borderRadius:5,spanGaps:false}
+      ];
+      // Comparison is most readable as two overlaid line series.
+      if(dailyType==='bar'){
+        dailyDatasets.forEach(ds=>{ds.borderWidth=0;ds.borderRadius=5;ds.maxBarThickness=18;});
+        dailyDatasets[0].backgroundColor='#94a3b8';
+        dailyDatasets[1].backgroundColor=dailyLabels.map((_,i)=>currMap.has(i+1)?colorByLevel(currMap.get(i+1)):'#0ea5e9');
+      }
+      dailyTitle=`${monthLabel(y,chosenMonth)} เทียบ ${monthLabel(prevY,prevM)}`;
+    }else{
+      const vals=dailyLabels.map((_,i)=>currMap.has(i+1)?currMap.get(i+1):null);
+      const colors=vals.map(v=>v===null?'#0ea5e9':colorByLevel(v));
+      dailyDatasets=[{
+        label:`PM 2.5 — ${monthLabel(y,chosenMonth)}`,data:vals,
+        backgroundColor:dailyType==='bar'?colors:'rgba(14,165,233,.12)',
+        borderColor:dailyType==='bar'?colors:'#0ea5e9',
+        borderWidth:dailyType==='bar'?0:2,tension:.3,fill:dailyType==='line',
+        pointRadius:dailyType==='line'?3:0,pointBackgroundColor:colors,pointBorderColor:colors,
+        borderRadius:5,maxBarThickness:22,spanGaps:false
+      }];
+      dailyTitle=monthLabel(y,chosenMonth);
+    }
+  }
+
+  const dailySubtitle=dailyRows.length
+    ? `แสดง ${dailyTitle} • ${dailyRows.length} วันมีข้อมูล${doCompare?` • เดือนก่อนหน้า ${previousRows.length} วันมีข้อมูล`:''} • แบ่งสีตามเกณฑ์คุณภาพอากาศ`
+    : `ยังไม่มีข้อมูลสำหรับ ${dailyTitle}`;
   $('dailySubtitle').textContent=dailySubtitle;
-  dailyChart=makeChart(dailyChart,'dailyChart',dailyType,dailyLabels,[{
-    label:'PM 2.5 (µg/m³)', data:dailyValues,
-    backgroundColor:dailyType==='bar'?dailyColors:'rgba(14,165,233,.12)',
-    borderColor:dailyType==='bar'?dailyColors:'#0ea5e9',
-    borderWidth:dailyType==='bar'?0:2,
-    tension:.3, fill:dailyType==='line', pointRadius:dailyType==='line'?3:0,
-    pointBackgroundColor:dailyColors, pointBorderColor:dailyColors,
-    borderRadius:5, maxBarThickness:22
-  }],{
+  dailyChart=makeChart(dailyChart,'dailyChart',dailyType,dailyLabels,dailyDatasets,{
     plugins:{
-      legend:{display:false},
+      legend:{display:doCompare,position:'bottom'},
       pm25Threshold:{},
       datalabels:{
-        display:showDailyValues, anchor:'end', align:'top', clamp:true, clip:false,
-        color:'#334155', font:{family:'Prompt',weight:'bold',size:10},
-        formatter:v=>Number(v).toFixed(1)
+        display:showDailyValues,anchor:'end',align:'top',clamp:true,clip:false,
+        color:'#334155',font:{family:'Prompt',weight:'bold',size:10},
+        formatter:v=>v===null?'':Number(v).toFixed(1)
       }
     },
     scales:{
       y:{beginAtZero:true,suggestedMax:35,grid:{color:'#e2e8f0'},ticks:{font:{family:'Prompt'},stepSize:5}},
-      x:{grid:{display:false},ticks:{font:{family:'Prompt',weight:'bold'},maxRotation:45,minRotation:45,autoSkip:false}}
+      x:{grid:{display:false},ticks:{font:{family:'Prompt',weight:'bold'},maxRotation:45,minRotation:45,autoSkip:false},
+        title:{display:doCompare,text:'วันที่ของเดือน',font:{family:'Prompt'}}}
     }
   });
   $('dataTable').innerHTML=[...clean].sort((a,b)=>b.date-a.date).slice(0,100).map(r=>`<tr class="border-b border-slate-100"><td class="p-3">${r.date.toLocaleDateString('th-TH')}</td><td class="p-3 text-right font-bold">${fmt(r.pm25)}</td><td class="p-3">${level(r.pm25)}</td></tr>`).join('');
@@ -510,7 +589,21 @@ $('fileInput').addEventListener('change',async e=>{
 });
 $('dailyValueToggle').addEventListener('change',e=>{showDailyValues=e.target.checked;renderAll();});
 $('yearSelect').addEventListener('change',updateMonthOptions);
-$('monthSelect').addEventListener('change',renderAll);
+$('monthSelect').addEventListener('change',()=>{
+  const selected=$('monthSelect').value;
+  $('dailyMonthSelect').value=selected || 'all';
+  $('comparePrevMonth').checked=false;
+  updateDailyMonthOptions();
+  renderAll();
+});
+$('dailyMonthSelect').addEventListener('change',()=>{
+  const all=$('dailyMonthSelect').value==='all';
+  $('comparePrevMonth').disabled=all;
+  if(all) $('comparePrevMonth').checked=false;
+  $('comparePrevMonth').parentElement.classList.toggle('opacity-50',all);
+  renderAll();
+});
+$('comparePrevMonth').addEventListener('change',renderAll);
 $('resetFilters').addEventListener('click',()=>{if(records.length){const ys=records.map(r=>r.year);$('yearSelect').value=Math.max(...ys);updateMonthOptions();}});
 $('barBtn').addEventListener('click',()=>{dailyType='bar';$('barBtn').classList.add('active');$('lineBtn').classList.remove('active');renderAll();});
 $('lineBtn').addEventListener('click',()=>{dailyType='line';$('lineBtn').classList.add('active');$('barBtn').classList.remove('active');renderAll();});
