@@ -408,7 +408,7 @@ $('fileInput').addEventListener('change',async e=>{
   const previousRecords=records.slice();
   try{
     if(typeof XLSX==='undefined') throw new Error('ไม่สามารถโหลดตัวอ่าน Excel/CSV ได้ กรุณาตรวจอินเทอร์เน็ต');
-    if(!GAS_API_URL||GAS_API_URL.includes('วhttps://script.google.com/macros/s/AKfycbwHwj14HyTWUy63MhNBOg43GAeENk4Qasv0WmCyGnAwzISEei4o7n-nCgvOLvv4wZ4-bA/exec')) throw new Error('ยังไม่ได้ตั้งค่า Web App URL ใน index.html');
+    if(!GAS_API_URL||GAS_API_URL.includes('https://script.google.com/macros/s/AKfycbwHwj14HyTWUy63MhNBOg43GAeENk4Qasv0WmCyGnAwzISEei4o7n-nCgvOLvv4wZ4-bA/exec')) throw new Error('ยังไม่ได้ตั้งค่า Web App URL ใน index.html');
     if(!GAS_API_KEY||GAS_API_KEY.includes('เปลี่ยนค่านี้')) throw new Error('ยังไม่ได้ตั้งค่า API Key ใน index.html');
     $('dataStatus').textContent='กำลังอ่านไฟล์ '+file.name+'...';
     const buffer=await file.arrayBuffer();
@@ -444,7 +444,7 @@ $('fileInput').addEventListener('change',async e=>{
     $('dataStatus').textContent='นำเข้าหรือบันทึกไม่สำเร็จ';
     $('recordCount').textContent=`${records.length.toLocaleString('th-TH')} วัน`;
     if(records.length){populateFilters();renderAll();}
-    showMessage((err&&err.message?err.message:String(err))+' — ยังไม่ยืนยันว่าบันทึกลง Google Sheets สำเร็จ','error');
+    console.error('PM2.5 import error:',err); showMessage('นำเข้าหรือบันทึกไม่สำเร็จ: '+(err&&err.message?err.message:String(err))+' — ยังไม่ยืนยันว่าบันทึกลง Google Sheets สำเร็จ','error');
   }finally{e.target.value='';}
 });
 $('yearSelect').addEventListener('change',updateMonthOptions);
