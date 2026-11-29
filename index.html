@@ -48,6 +48,24 @@
   </section>
 
   <section class="panel p-5 sm:p-6">
+    <div class="flex flex-wrap justify-between items-center gap-2 mb-4">
+      <div>
+        <h2 class="text-lg font-bold text-[#00337c]">เกณฑ์แบ่งระดับค่าฝุ่น PM2.5</h2>
+        <p class="text-xs text-slate-500">เกณฑ์ตามภาพอ้างอิงที่ผู้ใช้ส่งมา • หน่วย µg/m³</p>
+      </div>
+      <span class="text-[11px] text-slate-500 rounded-full bg-slate-100 px-3 py-1">ใช้แปลผลเบื้องต้น</span>
+    </div>
+    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2">
+      <div class="rounded-xl p-3 bg-sky-50 border border-sky-200"><div class="text-xs font-bold text-sky-800">0–25</div><div class="font-bold text-sky-900 mt-1">อากาศดีมาก</div></div>
+      <div class="rounded-xl p-3 bg-green-50 border border-green-200"><div class="text-xs font-bold text-green-800">26–50</div><div class="font-bold text-green-900 mt-1">อากาศดี</div></div>
+      <div class="rounded-xl p-3 bg-yellow-50 border border-yellow-200"><div class="text-xs font-bold text-yellow-800">51–100</div><div class="font-bold text-yellow-900 mt-1">ปานกลาง</div></div>
+      <div class="rounded-xl p-3 bg-orange-50 border border-orange-200"><div class="text-xs font-bold text-orange-800">101–200</div><div class="font-bold text-orange-900 mt-1">เริ่มมีผลกระทบต่อสุขภาพ</div></div>
+      <div class="rounded-xl p-3 bg-rose-50 border border-rose-200"><div class="text-xs font-bold text-rose-800">201 ขึ้นไป</div><div class="font-bold text-rose-900 mt-1">มีผลกระทบต่อสุขภาพ</div></div>
+    </div>
+    <p class="text-[11px] text-slate-500 mt-3">หมายเหตุ: เป็นช่วงค่าตามภาพอ้างอิงที่แนบมา ไม่ใช่การยืนยันว่าเป็นค่ามาตรฐาน PM2.5 ฉบับล่าสุดของหน่วยงานรัฐ</p>
+  </section>
+
+  <section class="panel p-5 sm:p-6">
     <div class="flex flex-wrap justify-between items-center gap-3 mb-4">
       <div><h2 class="text-lg font-bold text-[#00337c]">ตัวกรองข้อมูล</h2><p class="text-xs text-slate-500">เลือกช่วงเวลาที่ต้องการดู ระบบจะคำนวณจากข้อมูลที่นำเข้า</p></div>
       <button id="resetFilters" class="text-xs font-bold text-sky-700 hover:text-sky-900">ล้างตัวกรอง</button>
@@ -173,7 +191,10 @@ async function loadFromGoogleSheet(){
   try{
     $('dataStatus').textContent = 'กำลังโหลดข้อมูลจาก Google Sheets...';
     const result = await callGoogleSheet({action:'list'});
-    records = normalizeRows(result.rows.map(r=>({วันที่:r.date, 'PM2.5':r.pm25})));
+    const sheetRows = Array.isArray(result.rows) ? result.rows : [];
+    records = sheetRows.length
+      ? normalizeRows(sheetRows.map(r=>({วันที่:r.date, 'PM2.5':r.pm25})))
+      : [];
     $('dataStatus').textContent = 'เชื่อมต่อ Google Sheets แล้ว';
     $('recordCount').textContent = `${records.length.toLocaleString('th-TH')} วัน`;
     if(records.length){
@@ -201,7 +222,11 @@ async function saveToGoogleSheet(data){
       action:'save',
       data:JSON.stringify(chunk)
     });
-    saved += Number(result.saved || 0);
+    const chunkSaved = Number(result.saved || 0);
+    if (chunkSaved !== chunk.length) {
+      throw new Error(`Google Sheets ยืนยันการบันทึกไม่ครบชุด (ส่ง ${chunk.length} รายการ แต่ยืนยัน ${chunkSaved} รายการ)`);
+    }
+    saved += chunkSaved;
     $('dataStatus').textContent = `กำลังบันทึก Google Sheets ${Math.min(i+CHUNK_SIZE,data.length).toLocaleString('th-TH')}/${data.length.toLocaleString('th-TH')}`;
   }
   $('dataStatus').textContent = 'บันทึกข้อมูลลง Google Sheets แล้ว';
@@ -310,7 +335,7 @@ function makeChart(old,canvas,type,labels,datasets,options={}){
   if(old) old.destroy();
   return new Chart($(canvas),{type,data:{labels,datasets},plugins:[ChartDataLabels],options:{
     responsive:true,maintainAspectRatio:false,
-    plugins:{legend:{position:'bottom',labels:{font:{family:'Prompt'}}},datalabels:{display:labels.length<=18,anchor:'end',align:'top',color:'#334155',font:{family:'Prompt',weight:'bold',size:10},formatter:v=>Number(v).toFixed(1)},tooltip:{titleFont:{family:'Prompt'},bodyFont:{family:'Prompt'}}},
+    plugins:{legend:{position:'bottom',labels:{font:{family:'Prompt'}}},datalabels:{display:true,anchor:'end',align:'top',clamp:true,clip:false,color:'#334155',font:{family:'Prompt',weight:'bold',size:10},formatter:v=>v==null?'—':Number(v).toFixed(1)},tooltip:{titleFont:{family:'Prompt'},bodyFont:{family:'Prompt'},callbacks:{label:ctx=>`${ctx.dataset.label||'ค่า PM2.5'}: ${Number(ctx.parsed.y ?? ctx.parsed).toFixed(2)} µg/m³`}}},
     scales:{y:{beginAtZero:true,grid:{color:'#e2e8f0'},ticks:{font:{family:'Prompt'}}},x:{grid:{display:false},ticks:{font:{family:'Prompt'},maxRotation:45,minRotation:0}}},
     ...options
   }});
@@ -348,43 +373,48 @@ function renderAll(){
 
   // Daily chart (all year if month is not selected)
   const dailyLabels=clean.map(r=>r.date.toLocaleDateString('th-TH',{day:'numeric',month:'short'}));
-  dailyChart=makeChart(dailyChart,'dailyChart',dailyType,dailyLabels,[{label:'PM 2.5 (µg/m³)',data:clean.map(r=>r.pm25),backgroundColor:dailyType==='bar'?'#38bdf8':'rgba(2,132,199,.15)',borderColor:'#0284c7',borderWidth:dailyType==='line'?2:0,tension:.3,fill:dailyType==='line',pointRadius:dailyType==='line'?3:0,borderRadius:5}],{plugins:{legend:{display:false},datalabels:{display:clean.length<=15,formatter:v=>Number(v).toFixed(1)}}});
+  dailyChart=makeChart(dailyChart,'dailyChart',dailyType,dailyLabels,[{label:'PM 2.5 (µg/m³)',data:clean.map(r=>r.pm25),backgroundColor:dailyType==='bar'?'#38bdf8':'rgba(2,132,199,.15)',borderColor:'#0284c7',borderWidth:dailyType==='line'?2:0,tension:.3,fill:dailyType==='line',pointRadius:dailyType==='line'?3:0,borderRadius:5}],{plugins:{legend:{display:false},datalabels:{display:true,anchor:'end',align:'top',clamp:true,clip:false,color:'#334155',font:{family:'Prompt',weight:'bold',size:9},formatter:v=>Number(v).toFixed(1)}}});
   $('dataTable').innerHTML=[...clean].sort((a,b)=>b.date-a.date).slice(0,100).map(r=>`<tr class="border-b border-slate-100"><td class="p-3">${r.date.toLocaleDateString('th-TH')}</td><td class="p-3 text-right font-bold">${fmt(r.pm25)}</td><td class="p-3">${level(r.pm25)}</td></tr>`).join('');
 }
 $('fileInput').addEventListener('change',async e=>{
   const file=e.target.files[0]; if(!file)return;
-  // เก็บข้อมูลเดิมไว้ก่อนเสมอ เพื่อให้การนำเข้าไฟล์รายเดือนไม่ลบเดือนก่อนหน้า
-  const previousRecords = [...records];
+  const previousRecords = records;
   try{
+    if(GAS_API_URL.includes('https://script.google.com/macros/s/AKfycbwHwj14HyTWUy63MhNBOg43GAeENk4Qasv0WmCyGnAwzISEei4o7n-nCgvOLvv4wZ4-bA/exec')) {
+      throw new Error('ยังไม่ได้ตั้งค่า Google Sheets จึงไม่สามารถบันทึกข้อมูลถาวรได้');
+    }
+    $('dataStatus').textContent = 'กำลังอ่านไฟล์ Excel...';
     const buffer=await file.arrayBuffer();
     const workbook=XLSX.read(buffer,{type:'array',cellDates:true});
     if(!workbook.SheetNames.length) throw new Error('ไม่พบแผ่นงานในไฟล์ Excel');
-    // ไฟล์นำเข้ารายเดือนใช้แผ่นงานแรกตามรูปแบบไฟล์ข้อมูลเดิม
     const sheet=workbook.Sheets[workbook.SheetNames[0]];
     const rows=XLSX.utils.sheet_to_json(sheet,{defval:''});
     const importedRecords=normalizeRows(rows);
 
-    // รวมข้อมูลใหม่กับข้อมูลเดิมโดยใช้วันที่เป็นรหัสหลัก
-    // ถ้าวันที่ซ้ำ ข้อมูลจากไฟล์ล่าสุดจะเป็นค่าที่ใช้
-    records=uniqueByDate([...previousRecords,...importedRecords]);
-    populateFilters();
-    renderAll();
-    $('recordCount').textContent=`${records.length.toLocaleString('th-TH')} วัน`;
-    showMessage(`อ่านไฟล์ ${file.name} สำเร็จ ${importedRecords.length.toLocaleString('th-TH')} วัน กำลังเพิ่มข้อมูลเข้าชุดเดิม...`,'success');
-
-    // ส่งเฉพาะข้อมูลของไฟล์เดือนนี้ ลดการส่งข้อมูลเก่าซ้ำทุกครั้ง
+    // Persist first. Do not replace the visible dashboard until Google Sheets confirms the save.
+    $('dataStatus').textContent = `กำลังบันทึก ${importedRecords.length.toLocaleString('th-TH')} รายการลง Google Sheets...`;
     const savedCount = await saveToGoogleSheet(importedRecords);
-    $('dataStatus').textContent = 'บันทึกข้อมูลสะสมลง Google Sheets แล้ว';
+
+    // Read back from Google Sheets so the dashboard always reflects the persistent source of truth.
+    $('dataStatus').textContent = 'ตรวจสอบข้อมูลที่บันทึกใน Google Sheets...';
+    const result = await callGoogleSheet({action:'list'});
+    const savedRows = Array.isArray(result.rows) ? result.rows : [];
+    records = savedRows.length
+      ? normalizeRows(savedRows.map(r=>({วันที่:r.date, 'PM2.5':r.pm25})))
+      : [];
+
+    populateFilters();
+    if(records.length) renderAll();
     $('recordCount').textContent = `${records.length.toLocaleString('th-TH')} วัน`;
-    renderAll();
-    showMessage(`นำเข้า ${file.name} สำเร็จ ${importedRecords.length.toLocaleString('th-TH')} วัน • ข้อมูลสะสมทั้งหมด ${records.length.toLocaleString('th-TH')} วัน • บันทึก/ปรับปรุงใน Google Sheets ${savedCount.toLocaleString('th-TH')} รายการ`,'success');
+    $('dataStatus').textContent = 'บันทึกและตรวจสอบข้อมูลใน Google Sheets สำเร็จ';
+    showMessage(`นำเข้า ${file.name} สำเร็จ • บันทึก/ปรับปรุง ${savedCount.toLocaleString('th-TH')} รายการ • ข้อมูลสะสมใน Google Sheets ${records.length.toLocaleString('th-TH')} วัน`,'success');
   }catch(err){
-    // หากอ่านไฟล์ไม่ได้ ให้คืนข้อมูลเดิม ไม่ทำให้ข้อมูลเดิมหาย
-    if(!records.length || records===previousRecords) records=previousRecords;
-    $('dataStatus').textContent = 'นำเข้าข้อมูลไม่สำเร็จ';
+    // Keep the last known dashboard data if import or persistence fails.
+    records = previousRecords;
+    $('dataStatus').textContent = 'บันทึกข้อมูลไม่สำเร็จ';
     $('recordCount').textContent = `${records.length.toLocaleString('th-TH')} วัน`;
     if(records.length){ populateFilters(); renderAll(); }
-    showMessage((err.message||'ไม่สามารถอ่านไฟล์ได้') + (records.length ? ' — ข้อมูลเดิมยังคงอยู่ กรุณาตรวจสอบไฟล์หรือการเชื่อมต่อ Google Sheets แล้วลองอีกครั้ง' : ''),'error');
+    showMessage((err.message||'ไม่สามารถนำเข้าข้อมูลได้') + ' — ระบบยังไม่ยืนยันการบันทึก กรุณาตรวจสอบการเชื่อมต่อ Google Sheets ก่อนปิดหน้าเว็บ','error');
   }
   e.target.value='';
 });
